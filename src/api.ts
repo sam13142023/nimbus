@@ -1,0 +1,75 @@
+export interface Me {
+	id: string;
+	email: string | null;
+	name: string | null;
+	tier: { name: string; admin: boolean };
+	usage: { used: number; max: number | null };
+}
+
+export interface ImageDto {
+	id: string;
+	slug: string;
+	filename: string | null;
+	createdAt: number;
+	url: string;
+	thumbUrl: string;
+	shareUrl: string;
+	ownerEmail?: string;
+}
+
+export class ApiError extends Error {
+	status: number;
+	constructor(status: number, message: string) {
+		super(message);
+		this.status = status;
+	}
+}
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+	const res = await fetch(path, {
+		...init,
+		headers: { "content-type": "application/json", ...init?.headers },
+		credentials: "same-origin",
+	});
+	const body = (await res.json().catch(() => ({}))) as { error?: string };
+	if (!res.ok) throw new ApiError(res.status, body.error ?? `Request failed (${res.status})`);
+	return body as T;
+}
+
+export const api = {
+	me: () => request<Me>("/api/me"),
+	listImages: (cursor: string | null, all: boolean) => {
+		const q = new URLSearchParams();
+		if (cursor) q.set("cursor", cursor);
+		if (all) q.set("all", "1");
+		return request<{ images: ImageDto[]; cursor: string | null }>(`/api/images?${q}`);
+	},
+	createUpload: (filename: string) => request<{ id: string; uploadURL: string }>("/api/uploads", { method: "POST", body: JSON.stringify({ filename }) }),
+	completeUpload: (id: string) => request<ImageDto>(`/api/uploads/${encodeURIComponent(id)}/complete`, { method: "POST" }),
+	deleteImage: (id: string) => request<{ ok: true }>(`/api/images/${encodeURIComponent(id)}`, { method: "DELETE" }),
+	logout: () => request<{ ok: true }>("/auth/logout", { method: "POST" }),
+};
+
+/** Upload a file to a Direct Creator Upload URL with progress reporting. */
+export function sendToImages(uploadURL: string, file: File, onProgress: (fraction: number) => void): Promise<void> {
+	return new Promise((resolve, reject) => {
+		const xhr = new XMLHttpRequest();
+		xhr.open("POST", uploadURL);
+		xhr.upload.onprogress = (e) => e.lengthComputable && onProgress(e.loaded / e.total);
+		xhr.onload = () => {
+			if (xhr.status >= 200 && xhr.status < 300) return resolve();
+			let msg = `Upload failed (${xhr.status})`;
+			try {
+				const body = JSON.parse(xhr.responseText) as { errors?: { message: string }[] };
+				if (body.errors?.[0]?.message) msg = body.errors[0].message;
+			} catch {
+				/* not JSON */
+			}
+			reject(new Error(msg));
+		};
+		xhr.onerror = () => reject(new Error("Network error while uploading"));
+		const form = new FormData();
+		form.append("file", file);
+		xhr.send(form);
+	});
+}

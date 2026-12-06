@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" fill="none">
+  <defs>
+    <linearGradient id="cloud" x1="16" y1="28" x2="104" y2="104" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#c2e9fb"/>
+      <stop offset="100%" stop-color="#a1c4fd"/>
+    </linearGradient>
+    <linearGradient id="mtn-back" x1="72" y1="66" x2="72" y2="92.4" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.5"/>
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0.3"/>
+    </linearGradient>
+    <linearGradient id="mtn-back-lit" x1="84" y1="66" x2="84" y2="92.4" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.48"/>
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0.28"/>
+    </linearGradient>
+    <linearGradient id="mtn-front-shade" x1="42" y1="60.4" x2="42" y2="92.4" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.78"/>
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0.6"/>
+    </linearGradient>
+    <linearGradient id="mtn-front-lit" x1="62" y1="60.4" x2="62" y2="92.4" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="100%" stop-color="#f2f8ff"/>
+    </linearGradient>
+  </defs>
+  <!-- Offset echo cloud (重影) -->
+  <path d="M41.76 98.86H99.72A22.42 22.42 0 0 0 104.68 54.56A33.24 33.24 0 0 0 39.44 49.56A24.7 24.7 0 0 0 41.76 98.86Z" fill="url(#cloud)" fill-opacity="0.45"/>
+  <!-- Main cloud -->
+  <path d="M31 105H92A23.6 23.6 0 0 0 97.22 58.38A35 35 0 0 0 28.54 53.12A26 26 0 0 0 31 105Z" fill="url(#cloud)"/>
+  <!-- Sun with soft halo -->
+  <circle cx="78" cy="50.8" r="9.7" fill="#ffffff" fill-opacity="0.26"/>
+  <circle cx="78" cy="50.8" r="6.6" fill="#ffffff"/>
+  <!-- Distant right mountain (shaded + sunlit ridge) -->
+  <path d="M52.4 92.4L76 66L92.8 92.4H52.4Z" fill="url(#mtn-back)"/>
+  <path d="M75.6 92.4L78.2 79.6L76 66L92.8 92.4H75.6Z" fill="url(#mtn-back-lit)"/>
+  <!-- Foreground main mountain (shaded left slope + sunlit right slope) -->
+  <path d="M29.6 92.4L51 60.4L56.4 77L53 92.4H29.6Z" fill="url(#mtn-front-shade)"/>
+  <path d="M51.6 92.4L55.2 77L51 60.4L74.4 92.4H51.6Z" fill="url(#mtn-front-lit)"/>
+</svg>

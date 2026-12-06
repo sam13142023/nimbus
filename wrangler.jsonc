@@ -1,40 +1,75 @@
 /**
- * For more details on how to configure Wrangler, refer to:
- * https://developers.cloudflare.com/workers/wrangler/configuration/
+ * Nimbus configuration. Replace every value marked CHANGE ME, then follow the README.
+ *
+ * Tip: copy this file to wrangler.local.jsonc (git-ignored) and edit that copy instead.
+ * When it exists, `npm run dev`, `npm run build` and `npm run deploy` use it automatically,
+ * so your domain and IDs never end up in git.
+ *
+ * Reference: https://developers.cloudflare.com/workers/wrangler/configuration/
  */
 {
 	"$schema": "node_modules/wrangler/config-schema.json",
-	"name": "pic",
+	"name": "nimbus",
 	"main": "worker/index.ts",
 	"compatibility_date": "2026-12-01",
 	"assets": {
-		"not_found_handling": "single-page-application"
+		"not_found_handling": "single-page-application",
+		// Only these paths run the Worker. Everything else is a free static asset.
+		"run_worker_first": ["/api/*", "/auth/*", "/i/*"]
 	},
 	"observability": {
 		"enabled": true
 	},
-	"upload_source_maps": true
-	/**
-	 * Smart Placement
-	 * https://developers.cloudflare.com/workers/configuration/smart-placement/#smart-placement
-	 */
-	// "placement": {  "mode": "smart" }
-	/**
-	 * Bindings
-	 * Bindings allow your Worker to interact with resources on the Cloudflare Developer Platform, including
-	 * databases, object storage, AI inference, real-time communication and more.
-	 * https://developers.cloudflare.com/workers/runtime-apis/bindings/
-	 */
-	/**
-	 * Environment Variables
-	 * https://developers.cloudflare.com/workers/wrangler/configuration/#environment-variables
-	 * Note: Use secrets to store sensitive data.
-	 * https://developers.cloudflare.com/workers/configuration/secrets/
-	 */
-	// "vars": {  "MY_VARIABLE": "production_value" }
-	/**
-	 * Service Bindings (communicate between multiple Workers)
-	 * https://developers.cloudflare.com/workers/wrangler/configuration/#service-bindings
-	 */
-	// "services": [  {   "binding": "MY_SERVICE",   "service": "my-service"  } ]
+	"upload_source_maps": true,
+
+	// Where Nimbus is served. To use your own domain (recommended), set workers_dev to false
+	// and uncomment routes. The domain must be a zone in the same Cloudflare account.
+	"workers_dev": true,
+	// "routes": [{ "pattern": "images.example.com", "custom_domain": true }],
+
+	"images": {
+		"binding": "IMAGES"
+	},
+	"d1_databases": [
+		{
+			"binding": "DB",
+			"database_name": "nimbus-db",
+			"database_id": "00000000-0000-0000-0000-000000000000", // CHANGE ME: from `npx wrangler d1 create nimbus-db`
+			"migrations_dir": "migrations"
+		}
+	],
+
+	// Every 30 minutes: remove uploads that were never finished, and expired sessions.
+	"triggers": {
+		"crons": ["*/30 * * * *"]
+	},
+
+	"vars": {
+		// Your OpenID Connect provider. The client secret is not set here: it is a Worker secret
+		// (`npx wrangler secret put OIDC_CLIENT_SECRET`) and lives in .dev.vars for local development.
+		"OIDC_ISSUER": "https://auth.example.com/", // CHANGE ME: the issuer URL, without .well-known/...
+		"OIDC_CLIENT_ID": "your-client-id", // CHANGE ME
+
+		// Optional. Defaults shown. Some providers need a "groups" scope to include groups.
+		"OIDC_SCOPES": "openid email profile",
+		// Optional. The claim that lists the user's groups or roles. Also accepts nested paths
+		// such as "realm_access.roles" (Keycloak) and URL claims such as "https://example.com/groups" (Auth0).
+		"OIDC_GROUPS_CLAIM": "groups",
+
+		// Where images are delivered from. Find your account hash in the Cloudflare dashboard under
+		// Images > Hosted images > Developer resources.
+		// With a custom domain you can use https://images.example.com/cdn-cgi/imagedelivery/<ACCOUNT_HASH>.
+		"IMAGE_DELIVERY_BASE": "https://imagedelivery.net/YOUR_ACCOUNT_HASH", // CHANGE ME
+		"FULL_VARIANT": "public",
+		"THUMB_VARIANT": "thumb",
+
+		// Who can sign in and how many images they may keep. Membership comes from your provider's
+		// groups; the first matching entry wins. maxImages null = unlimited. admin = can see and
+		// delete everyone's images. Use "group": "*" to let every signed-in user in.
+		"TIERS": [
+			{ "group": "nimbus-admin", "name": "Admin", "maxImages": null, "admin": true },
+			{ "group": "nimbus-paid", "name": "Paid", "maxImages": 5000 },
+			{ "group": "nimbus-free", "name": "Free", "maxImages": 500 }
+		]
+	}
 }

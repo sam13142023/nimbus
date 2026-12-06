@@ -1,0 +1,8 @@
+# Copy this file to .dev.vars for local development. .dev.vars is git-ignored: never commit it.
+
+# The client secret from your OpenID Connect provider.
+OIDC_CLIENT_SECRET=your-client-secret
+
+# Show uploaded images in local development. Wrangler simulates Cloudflare Images offline,
+# so images are streamed through the Worker instead of the real delivery URL.
+IMAGE_DELIVERY_BASE=local

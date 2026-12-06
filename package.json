@@ -1,17 +1,31 @@
 {
-  "name": "pic",
+  "name": "nimbus",
   "private": true,
   "version": "0.0.0",
+  "description": "Private image hosting on Cloudflare Workers and Cloudflare Images, with sign-in through any OpenID Connect provider.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/sam13142023/nimbus.git"
+  },
   "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
     "lint": "oxlint",
     "preview": "npm run build && vite preview",
-    "deploy": "npm run build && wrangler deploy",
-    "cf-typegen": "wrangler types"
+    "deploy": "npm run build && node -e \"require('fs').rmSync('dist/nimbus/.dev.vars',{force:true})\" && wrangler deploy",
+    "wrangler": "node scripts/wrangler.mjs",
+    "db:migrate": "node scripts/wrangler.mjs d1 migrations apply nimbus-db --remote",
+    "db:migrate:local": "node scripts/wrangler.mjs d1 migrations apply nimbus-db --local",
+    "cf-typegen": "wrangler types --strict-vars=false --env-file=.dev.vars.example"
   },
   "dependencies": {
+    "hono": "^4.13.23",
+    "jose": "^6.3.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },
