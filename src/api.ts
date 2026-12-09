@@ -45,10 +45,31 @@ export const api = {
 		return request<{ images: ImageDto[]; cursor: string | null }>(`/api/images?${q}`);
 	},
 	createUpload: (filename: string) => request<{ id: string; uploadURL: string }>("/api/uploads", { method: "POST", body: JSON.stringify({ filename }) }),
+	cancelUpload: (id: string) => request<{ ok: true }>(`/api/uploads/${encodeURIComponent(id)}`, { method: "DELETE" }),
 	completeUpload: (id: string) => request<ImageDto>(`/api/uploads/${encodeURIComponent(id)}/complete`, { method: "POST" }),
 	deleteImage: (id: string) => request<{ ok: true }>(`/api/images/${encodeURIComponent(id)}`, { method: "DELETE" }),
 	logout: () => request<{ ok: true }>("/auth/logout", { method: "POST" }),
 };
+
+/**
+ * Cloudflare Images rejects hosted uploads over 10 MB. The docs don't say MB or MiB,
+ * so use the smaller reading: a file that passes here always passes there.
+ * https://developers.cloudflare.com/images/get-started/limits/
+ */
+export const MAX_UPLOAD_BYTES = 10 * 1000 * 1000;
+
+export function formatBytes(n: number): string {
+	if (n < 1000) return `${n} B`;
+	if (n < 1000 * 1000) return `${(n / 1000).toFixed(0)} KB`;
+	return `${(n / 1000 / 1000).toFixed(1).replace(/\.0$/, "")} MB`;
+}
+
+/** Why the browser won't send this file, or null if it's fine to try. */
+export function checkFile(file: File): string | null {
+	if (file.size === 0) return "File is empty";
+	if (file.size > MAX_UPLOAD_BYTES) return `Too large (${formatBytes(file.size)}). The limit is ${formatBytes(MAX_UPLOAD_BYTES)}.`;
+	return null;
+}
 
 /** Upload a file to a Direct Creator Upload URL with progress reporting. */
 export function sendToImages(uploadURL: string, file: File, onProgress: (fraction: number) => void): Promise<void> {
