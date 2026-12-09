@@ -133,6 +133,26 @@ api.post("/uploads/:id/complete", async (c) => {
 	return c.json(toDto(c.env, new URL(c.req.url).origin, fresh!));
 });
 
+/**
+ * The browser gave up on an upload (the transfer failed or was abandoned):
+ * drop the Images draft and the pending row now, so the quota slot comes back
+ * right away instead of after the 30-minute reconcile.
+ */
+api.delete("/uploads/:id", async (c) => {
+	const user = c.get("user");
+	const row = await c.env.DB.prepare(`SELECT * FROM images WHERE id = ? AND user_id = ?`).bind(c.req.param("id"), user.id).first<ImageRow>();
+	if (!row) return c.json({ ok: true }); // already gone: cancelling is idempotent
+	if (row.status !== "pending") return c.json({ error: "This upload already finished. Delete the image instead." }, 409);
+	try {
+		await c.env.IMAGES.hosted.image(row.id).delete();
+	} catch (err) {
+		// The draft may never have been created or already expired; the row is what holds the slot.
+		console.warn("cancel: Images delete failed", row.id, err);
+	}
+	await c.env.DB.prepare(`DELETE FROM images WHERE id = ? AND status = 'pending'`).bind(row.id).run();
+	return c.json({ ok: true });
+});
+
 api.get("/images", async (c) => {
 	const user = c.get("user");
 	const all = c.req.query("all") === "1" && !!user.tier.admin;
@@ -167,6 +187,44 @@ api.delete("/images/:id", async (c) => {
 	await c.env.IMAGES.hosted.image(row.id).delete();
 	await c.env.DB.prepare(`DELETE FROM images WHERE id = ?`).bind(row.id).run();
 	return c.json({ ok: true });
+});
+
+/** Most ids one bulk request may name; the browser sends bigger selections in chunks. */
+const BULK_MAX = 50;
+
+/**
+ * Delete several images at once. Ids the caller may not touch (someone else's
+ * image, unless they're an admin) are reported as not found, like the single delete.
+ */
+api.post("/images/bulk-delete", async (c) => {
+	const user = c.get("user");
+	const body = await c.req.json<{ ids?: unknown }>().catch(() => ({}) as { ids?: unknown });
+	if (!Array.isArray(body.ids) || !body.ids.every((id) => typeof id === "string")) return c.json({ error: "ids must be a list of image ids" }, 400);
+	const ids = [...new Set(body.ids as string[])];
+	if (ids.length === 0) return c.json({ deleted: [], failed: [], notFound: [] });
+	if (ids.length > BULK_MAX) return c.json({ error: `At most ${BULK_MAX} images per request` }, 400);
+
+	const { results: rows } = await c.env.DB.prepare(
+		`SELECT id FROM images WHERE id IN (${ids.map(() => "?").join(",")}) AND (? OR user_id = ?)`,
+	)
+		.bind(...ids, user.tier.admin ? 1 : 0, user.id)
+		.all<{ id: string }>();
+	const allowed = new Set(rows.map((r) => r.id));
+
+	// Remove from Images first, so a row only disappears once its bytes are gone (or were never there).
+	const outcomes = await Promise.allSettled([...allowed].map((id) => c.env.IMAGES.hosted.image(id).delete()));
+	const deleted: string[] = [];
+	const failed: string[] = [];
+	[...allowed].forEach((id, i) => {
+		if (outcomes[i].status === "fulfilled") deleted.push(id);
+		else {
+			console.error("bulk delete: Images delete failed", id, outcomes[i].reason);
+			failed.push(id);
+		}
+	});
+	if (deleted.length) await c.env.DB.batch(deleted.map((id) => c.env.DB.prepare(`DELETE FROM images WHERE id = ?`).bind(id)));
+
+	return c.json({ deleted, failed, notFound: ids.filter((id) => !allowed.has(id)) });
 });
 
 /** Local development only (IMAGE_DELIVERY_BASE=local); 404 everywhere else. */
