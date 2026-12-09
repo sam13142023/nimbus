@@ -29,7 +29,7 @@ function base64url(bytes: Uint8Array): string {
 	return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
 
-function randomToken(bytes = 32): string {
+export function randomToken(bytes = 32): string {
 	return base64url(crypto.getRandomValues(new Uint8Array(bytes)));
 }
 
@@ -37,7 +37,7 @@ async function sha256(input: string): Promise<Uint8Array> {
 	return new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(input)));
 }
 
-async function hashToken(token: string): Promise<string> {
+export async function hashToken(token: string): Promise<string> {
 	return [...(await sha256(token))].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
@@ -107,10 +107,14 @@ export async function loadSessionUser(c: Context<AppEnv>): Promise<SessionUser |
 	)
 		.bind(await hashToken(token), Date.now())
 		.first<{ id: string; email: string | null; name: string | null; groups: string }>();
-	if (!row) return null;
+	return row ? userFromRow(c.env, row) : null;
+}
+
+/** Build the request's user from a users row; null when the user is no longer in any tier. */
+export function userFromRow(env: Env, row: { id: string; email: string | null; name: string | null; groups: string }): SessionUser | null {
 	const groups = JSON.parse(row.groups) as string[];
 	// Re-resolve on every request so edits to TIERS take effect immediately.
-	const tier = resolveTier(c.env, groups);
+	const tier = resolveTier(env, groups);
 	if (!tier) return null;
 	return { id: row.id, email: row.email, name: row.name, groups, tier };
 }

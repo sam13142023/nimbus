@@ -17,6 +17,15 @@ export interface ImageDto {
 	ownerEmail?: string;
 }
 
+export interface ApiKey {
+	id: string;
+	name: string;
+	/** The first characters of the key, e.g. "nmb_AbCd1234". */
+	prefix: string;
+	createdAt: number;
+	lastUsedAt: number | null;
+}
+
 export class ApiError extends Error {
 	status: number;
 	constructor(status: number, message: string) {
@@ -50,6 +59,9 @@ export const api = {
 	deleteImage: (id: string) => request<{ ok: true }>(`/api/images/${encodeURIComponent(id)}`, { method: "DELETE" }),
 	deleteImages: (ids: string[]) =>
 		request<{ deleted: string[]; failed: string[]; notFound: string[] }>("/api/images/bulk-delete", { method: "POST", body: JSON.stringify({ ids }) }),
+	listKeys: () => request<{ keys: ApiKey[] }>("/api/keys"),
+	createKey: (name: string) => request<ApiKey & { key: string }>("/api/keys", { method: "POST", body: JSON.stringify({ name }) }),
+	revokeKey: (id: string) => request<{ ok: true }>(`/api/keys/${encodeURIComponent(id)}`, { method: "DELETE" }),
 	logout: () => request<{ ok: true }>("/auth/logout", { method: "POST" }),
 };
 

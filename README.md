@@ -9,6 +9,7 @@
 
 - **Upload in seconds**: drag and drop, paste from the clipboard, or pick several files at once.
 - **Share anywhere**: copy a direct link, a short link, or ready-made Markdown, HTML and BBCode.
+- **Upload from your tools**: personal API keys work with ShareX, PicGo, Typora and anything that can send an HTTP request.
 - **Fast everywhere**: images are stored in Cloudflare Images and delivered in the best format for each device.
 - **Your accounts, your rules**: people sign in through your identity provider, and its groups decide how many images each person may keep.
 - **Cheap to run**: one Worker, a D1 database and Cloudflare Images. Visitors who aren't signed in cost no Worker requests at all.
@@ -18,13 +19,14 @@
 ```
 Browser ──▶ Nimbus Worker  (your domain)
   │            /auth/*   sign in with your OpenID Connect provider
-  │            /api/*    upload links, gallery, delete
+  │            /api/*    upload links, gallery, delete, API keys
+  │            /api/v1/upload  uploads from other apps, with an API key
   │            /i/:slug  short link → image
   │
   └──▶ Cloudflare Images   file uploads go straight here, never through the Worker
 ```
 
-The Worker hands the browser a one-time upload link, so file bytes never pass through your Worker. D1 keeps users, sessions and a record of each image.
+The Worker hands the browser a one-time upload link, so file bytes from the browser never pass through your Worker. Uploads from other apps with an API key are the exception: the Worker receives the file and stores it in Cloudflare Images itself. D1 keeps users, sessions and a record of each image.
 
 ## What you need
 
@@ -172,6 +174,32 @@ Group membership is read at every sign-in, and sessions last 24 hours. Removing 
 | `/signed-out` | Where **Sign out** leads. Never signs you back in by itself | None |
 | `/i/<slug>` | Short link that redirects to the full-size image | One |
 
+## Upload from other apps
+
+Each person can create personal API keys under **API keys** at the top of their gallery, and use them to upload from other apps. The dialog has ready-made setup for:
+
+- **ShareX**: download a `.sxcu` file and open it.
+- **PicGo**: install the `web-uploader` plugin and copy in four values.
+- **Typora**: paste a custom upload command (macOS and Linux), or upload through PicGo.
+
+A key is shown once, when it is created. It can only upload to its owner's account, within their tier's limit. It can't list or delete images. Revoke a key at any time in the same dialog. Each person can have up to 20 keys.
+
+For anything else, send the image to `POST /api/v1/upload`:
+
+```bash
+curl -H "Authorization: Bearer nmb_..." -F "file=@screenshot.png" https://<your Nimbus address>/api/v1/upload
+```
+
+| | |
+|---|---|
+| Key | `Authorization: Bearer <key>`, or `X-API-Key: <key>` |
+| Body | `multipart/form-data` with the image in a field named `file` (any file field works), or the raw image with an `image/*` content type (add `?filename=name.png` to keep a name) |
+| Files | JPEG, PNG, GIF, WebP, SVG, HEIC or AVIF, up to 10 MB |
+| Response | JSON with `url`, `shareUrl`, `thumbUrl`, `markdown`, `id`, `slug`, `filename` and `createdAt`. Add `?format=url` to get only the URL as plain text |
+| Errors | JSON `{ "error": "..." }` with status 401 (missing, invalid or revoked key), 403 (at the image limit, or no longer in a tier group), 413 (too large) or 415 (not an image) |
+
+A key keeps the access its owner had at their last sign-in: Nimbus reads group membership only when someone signs in. To cut off someone's keys right away, remove them from your tier groups and have them sign in once, or delete their keys from D1.
+
 ## Configuration
 
 All settings live in `vars` in your Wrangler config, except the client secret.
@@ -205,6 +233,7 @@ Locally, Wrangler simulates Cloudflare Images offline, so nothing is uploaded or
 ## Security
 
 - **Sign-in** uses the authorization code flow with PKCE, `state` and `nonce`. ID tokens are verified against your provider's published keys, including the issuer and audience.
+- **API keys** are 256-bit random tokens starting with `nmb_`. Only a SHA-256 hash is stored in D1, next to the first few characters so people can tell keys apart.
 - **Sessions** use a random token in an `HttpOnly`, `Secure`, `SameSite=Lax` cookie. Only a SHA-256 hash of the token is stored in D1.
 - **Cross-site requests** that change data are rejected.
 - **Quota checks** happen in a single database statement, so parallel uploads can't go past a limit.
@@ -215,7 +244,6 @@ Locally, Wrangler simulates Cloudflare Images offline, so nothing is uploaded or
 
 - Albums
 - Private images shared through signed, expiring links
-- API keys for uploads from tools like PicGo, ShareX and Typora
 
 ## License
 

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { ApiError, api, type ImageDto, type Me } from "./api.ts";
 import { Uploader } from "./Uploader.tsx";
 import { Gallery } from "./Gallery.tsx";
+import { ApiKeys } from "./ApiKeys.tsx";
 import { NimbusMark } from "./Brand.tsx";
 import "./App.css";
 
@@ -51,6 +52,8 @@ export default function App() {
 	const [view, setView] = useState<View>("loading");
 	const [autoFailed, setAutoFailed] = useState(false);
 	const [newImages, setNewImages] = useState<ImageDto[]>([]);
+	const [showKeys, setShowKeys] = useState(false);
+	const closeKeys = useCallback(() => setShowKeys(false), []);
 
 	const showSignedOut = useCallback(() => {
 		if (location.pathname === SIGNED_OUT_PATH) return setView("signedOut");
@@ -117,6 +120,9 @@ export default function App() {
 					</div>
 					<span className="tier">{me.tier.name}</span>
 					<span className="who">{me.name ?? me.email}</span>
+					<button className="ghost" onClick={() => setShowKeys(true)}>
+						API keys
+					</button>
 					<button
 						className="ghost"
 						onClick={async () => {
@@ -132,6 +138,7 @@ export default function App() {
 				<Uploader disabled={max !== null && used >= max} onUploaded={onUploaded} />
 				<Gallery admin={me.tier.admin} newImages={newImages} onDeleted={() => void refreshMe()} />
 			</main>
+			{showKeys && <ApiKeys onClose={closeKeys} />}
 		</div>
 	);
 }

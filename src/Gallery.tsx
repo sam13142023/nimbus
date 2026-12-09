@@ -331,7 +331,7 @@ function Detail({ img, onClose, onDelete }: { img: ImageDto; onClose: () => void
 	);
 }
 
-function CopyRow({ label, value }: { label: string; value: string }) {
+export function CopyRow({ label, value }: { label: string; value: string }) {
 	const [copied, setCopied] = useState(false);
 	return (
 		<div className="copyrow">
