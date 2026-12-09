@@ -123,6 +123,26 @@ api.post("/uploads/:id/complete", async (c) => {
 	return c.json(toDto(c.env, new URL(c.req.url).origin, fresh!));
 });
 
+/**
+ * The browser gave up on an upload (the transfer failed or was abandoned):
+ * drop the Images draft and the pending row now, so the quota slot comes back
+ * right away instead of after the 30-minute reconcile.
+ */
+api.delete("/uploads/:id", async (c) => {
+	const user = c.get("user");
+	const row = await c.env.DB.prepare(`SELECT * FROM images WHERE id = ? AND user_id = ?`).bind(c.req.param("id"), user.id).first<ImageRow>();
+	if (!row) return c.json({ ok: true }); // already gone: cancelling is idempotent
+	if (row.status !== "pending") return c.json({ error: "This upload already finished. Delete the image instead." }, 409);
+	try {
+		await c.env.IMAGES.hosted.image(row.id).delete();
+	} catch (err) {
+		// The draft may never have been created or already expired; the row is what holds the slot.
+		console.warn("cancel: Images delete failed", row.id, err);
+	}
+	await c.env.DB.prepare(`DELETE FROM images WHERE id = ? AND status = 'pending'`).bind(row.id).run();
+	return c.json({ ok: true });
+});
+
 api.get("/images", async (c) => {
 	const user = c.get("user");
 	const all = c.req.query("all") === "1" && !!user.tier.admin;

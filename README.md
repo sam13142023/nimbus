@@ -158,7 +158,8 @@ Tiers decide who may use Nimbus and how many images each person may keep. Only t
 - **`admin: true`** lets that tier see and delete everyone's images.
 - **`"group": "*"`** matches every signed-in user.
 - **A user in none of the groups** can't sign in.
-- **Uploads in progress** count toward the limit, so it can't be dodged.
+- **Uploads in progress** count toward the limit, so it can't be dodged. An upload that fails in the browser gives its slot back at once; one abandoned some other way (a closed tab) is cleared within an hour by the cron job.
+- **Files over 10 MB** are turned away in the browser before they take a slot, since Cloudflare Images won't accept them.
 
 Group membership is read at every sign-in, and sessions last 24 hours. Removing someone from all tier groups also ends their other open sessions the next time they sign in.
 
