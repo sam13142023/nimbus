@@ -47,6 +47,8 @@ export const api = {
 	createUpload: (filename: string) => request<{ id: string; uploadURL: string }>("/api/uploads", { method: "POST", body: JSON.stringify({ filename }) }),
 	completeUpload: (id: string) => request<ImageDto>(`/api/uploads/${encodeURIComponent(id)}/complete`, { method: "POST" }),
 	deleteImage: (id: string) => request<{ ok: true }>(`/api/images/${encodeURIComponent(id)}`, { method: "DELETE" }),
+	deleteImages: (ids: string[]) =>
+		request<{ deleted: string[]; failed: string[]; notFound: string[] }>("/api/images/bulk-delete", { method: "POST", body: JSON.stringify({ ids }) }),
 	logout: () => request<{ ok: true }>("/auth/logout", { method: "POST" }),
 };
 
