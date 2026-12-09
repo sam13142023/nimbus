@@ -1,10 +1,14 @@
 import { Hono } from "hono";
 import { auth, type AppEnv } from "./auth.ts";
 import { api, cleanup, deliveryUrl } from "./images.ts";
+import { keys, v1 } from "./keys.ts";
 
 const app = new Hono<AppEnv>();
 
 app.route("/auth", auth);
+// Mounted before /api so their own auth runs instead of the session check on /api/*.
+app.route("/api/v1", v1);
+app.route("/api/keys", keys);
 app.route("/api", api);
 
 // Public short link: /i/<slug> -> the full-size image.

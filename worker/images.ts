@@ -5,7 +5,7 @@ import { requireUser, type AppEnv, type SessionUser } from "./auth.ts";
 const UPLOAD_LINK_TTL_SECONDS = 30 * 60;
 const PAGE_SIZE = 60;
 
-interface ImageRow {
+export interface ImageRow {
 	id: string;
 	slug: string;
 	user_id: string;
@@ -22,7 +22,7 @@ export function deliveryUrl(env: Env, id: string, variant: string): string {
 	return `${(env.IMAGE_DELIVERY_BASE as string).replace(/\/$/, "")}/${encodeURIComponent(id)}/${variant}`;
 }
 
-function toDto(env: Env, origin: string, row: ImageRow) {
+export function toDto(env: Env, origin: string, row: ImageRow) {
 	return {
 		id: row.id,
 		slug: row.slug,
@@ -39,6 +39,25 @@ function newSlug(): string {
 	const alphabet = "abcdefghijkmnopqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 	const bytes = crypto.getRandomValues(new Uint8Array(10));
 	return [...bytes].map((b) => alphabet[b % alphabet.length]).join("");
+}
+
+/**
+ * Reserve a quota slot: insert a pending row only if the user is under their limit, in one statement
+ * so parallel uploads can't overshoot. False when the user is at their limit.
+ */
+export async function reserveSlot(env: Env, user: SessionUser, id: string, filename: string | null): Promise<boolean> {
+	const result = await env.DB.prepare(
+		`INSERT INTO images (id, slug, user_id, filename, status, created_at)
+		 SELECT ?1, ?2, ?3, ?4, 'pending', ?5
+		  WHERE ?6 IS NULL OR (SELECT COUNT(*) FROM images WHERE user_id = ?3) < ?6`,
+	)
+		.bind(id, newSlug(), user.id, filename, Date.now(), user.tier.maxImages)
+		.run();
+	return result.meta.changes > 0;
+}
+
+export function quotaMessage(user: SessionUser): string {
+	return `You've reached your limit of ${user.tier.maxImages} images. Delete some to upload more.`;
 }
 
 async function usage(env: Env, user: SessionUser) {
@@ -93,18 +112,9 @@ api.post("/uploads", async (c) => {
 		expiresIn: UPLOAD_LINK_TTL_SECONDS,
 	});
 
-	// Insert only if the user is under quota, in one statement so parallel uploads can't overshoot.
-	const result = await c.env.DB.prepare(
-		`INSERT INTO images (id, slug, user_id, filename, status, created_at)
-		 SELECT ?1, ?2, ?3, ?4, 'pending', ?5
-		  WHERE ?6 IS NULL OR (SELECT COUNT(*) FROM images WHERE user_id = ?3) < ?6`,
-	)
-		.bind(id, newSlug(), user.id, filename, Date.now(), user.tier.maxImages)
-		.run();
-
-	if (!result.meta.changes) {
+	if (!(await reserveSlot(c.env, user, id, filename))) {
 		await c.env.IMAGES.hosted.image(id).delete();
-		return c.json({ error: `You've reached your limit of ${user.tier.maxImages} images. Delete some to upload more.` }, 403);
+		return c.json({ error: quotaMessage(user) }, 403);
 	}
 	return c.json({ id, uploadURL });
 });
