@@ -11,10 +11,21 @@ export interface ImageDto {
 	slug: string;
 	filename: string | null;
 	createdAt: number;
+	/** Private images need an expiring link to be seen; their url and thumbUrl are signed and short-lived. */
+	private: boolean;
 	url: string;
 	thumbUrl: string;
-	shareUrl: string;
+	/** The lasting short link /i/<slug>; null for a private image. */
+	shareUrl: string | null;
 	ownerEmail?: string;
+}
+
+/** An expiring link to a private image. */
+export interface PrivateLink {
+	token: string;
+	url: string;
+	createdAt: number;
+	expiresAt: number;
 }
 
 export interface ApiKey {
@@ -59,6 +70,13 @@ export const api = {
 	deleteImage: (id: string) => request<{ ok: true }>(`/api/images/${encodeURIComponent(id)}`, { method: "DELETE" }),
 	deleteImages: (ids: string[]) =>
 		request<{ deleted: string[]; failed: string[]; notFound: string[] }>("/api/images/bulk-delete", { method: "POST", body: JSON.stringify({ ids }) }),
+	setPrivate: (id: string, value: boolean) =>
+		request<ImageDto>(`/api/images/${encodeURIComponent(id)}/privacy`, { method: "POST", body: JSON.stringify({ private: value }) }),
+	listLinks: (id: string) => request<{ links: PrivateLink[] }>(`/api/images/${encodeURIComponent(id)}/links`),
+	createLink: (id: string, expiresIn: number) =>
+		request<PrivateLink>(`/api/images/${encodeURIComponent(id)}/links`, { method: "POST", body: JSON.stringify({ expiresIn }) }),
+	revokeLink: (id: string, token: string) =>
+		request<{ ok: true }>(`/api/images/${encodeURIComponent(id)}/links/${encodeURIComponent(token)}`, { method: "DELETE" }),
 	listKeys: () => request<{ keys: ApiKey[] }>("/api/keys"),
 	createKey: (name: string) => request<ApiKey & { key: string }>("/api/keys", { method: "POST", body: JSON.stringify({ name }) }),
 	revokeKey: (id: string) => request<{ ok: true }>(`/api/keys/${encodeURIComponent(id)}`, { method: "DELETE" }),

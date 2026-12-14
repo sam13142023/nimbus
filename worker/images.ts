@@ -13,6 +13,8 @@ export interface ImageRow {
 	status: "pending" | "ready";
 	created_at: number;
 	uploaded_at: number | null;
+	/** 1 when the image requires signed URLs in Cloudflare Images. */
+	private: number;
 	owner_email?: string | null;
 }
 
@@ -22,15 +24,30 @@ export function deliveryUrl(env: Env, id: string, variant: string): string {
 	return `${(env.IMAGE_DELIVERY_BASE as string).replace(/\/$/, "")}/${encodeURIComponent(id)}/${variant}`;
 }
 
+/**
+ * A delivery URL that works for a private image: signed by Cloudflare Images, valid for ttl seconds.
+ * Local development streams through the Worker instead, behind the session check.
+ */
+export async function signedDeliveryUrl(env: Env, id: string, variant: string, ttl: number): Promise<string> {
+	if (env.IMAGE_DELIVERY_BASE === "local") return deliveryUrl(env, id, variant);
+	return env.IMAGES.hosted.image(id).signedUrl({ variant, expiresIn: Math.max(1, Math.floor(ttl)) });
+}
+
 export function toDto(env: Env, origin: string, row: ImageRow) {
+	const isPrivate = !!row.private;
+	// A private image's URLs go through the Worker, which checks who is asking and then redirects
+	// to a freshly signed URL. Signing them all here would cost a call to Images per image listed.
+	const view = (size: "full" | "thumb") => `/api/images/${encodeURIComponent(row.id)}/view/${size}`;
 	return {
 		id: row.id,
 		slug: row.slug,
 		filename: row.filename,
 		createdAt: row.uploaded_at ?? row.created_at,
-		url: deliveryUrl(env, row.id, env.FULL_VARIANT as string),
-		thumbUrl: deliveryUrl(env, row.id, env.THUMB_VARIANT as string),
-		shareUrl: `${origin}/i/${row.slug}`,
+		private: isPrivate,
+		url: isPrivate ? view("full") : deliveryUrl(env, row.id, env.FULL_VARIANT as string),
+		thumbUrl: isPrivate ? view("thumb") : deliveryUrl(env, row.id, env.THUMB_VARIANT as string),
+		// Private images have no lasting public link, only the expiring links made for them.
+		shareUrl: isPrivate ? null : `${origin}/i/${row.slug}`,
 		ownerEmail: row.owner_email ?? undefined,
 	};
 }
@@ -234,7 +251,7 @@ api.get("/dev-image/:id", async (c) => {
 	return bytes ? new Response(bytes) : c.json({ error: "Not found" }, 404);
 });
 
-/** Cron: settle abandoned uploads and drop expired sessions. */
+/** Cron: settle abandoned uploads, and drop expired sessions and expired private links. */
 export async function cleanup(env: Env): Promise<void> {
 	const cutoff = Date.now() - UPLOAD_LINK_TTL_SECONDS * 1000;
 	const { results } = await env.DB.prepare(`SELECT * FROM images WHERE status = 'pending' AND created_at < ? LIMIT 100`).bind(cutoff).all<ImageRow>();
@@ -245,5 +262,8 @@ export async function cleanup(env: Env): Promise<void> {
 			console.error("reconcile failed", row.id, err);
 		}
 	}
-	await env.DB.prepare(`DELETE FROM sessions WHERE expires_at < ?`).bind(Date.now()).run();
+	await env.DB.batch([
+		env.DB.prepare(`DELETE FROM sessions WHERE expires_at < ?`).bind(Date.now()),
+		env.DB.prepare(`DELETE FROM share_links WHERE expires_at < ?`).bind(Date.now()),
+	]);
 }

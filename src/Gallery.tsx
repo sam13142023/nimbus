@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, type ImageDto } from "./api.ts";
+import { api, ApiError, type ImageDto, type PrivateLink } from "./api.ts";
 import { EmptyGalleryIllustration } from "./Brand.tsx";
 
 export function Gallery({ admin, newImages, onDeleted }: { admin: boolean; newImages: ImageDto[]; onDeleted: () => void }) {
@@ -9,6 +9,8 @@ export function Gallery({ admin, newImages, onDeleted }: { admin: boolean; newIm
 	const [showAll, setShowAll] = useState(false);
 	const [selected, setSelected] = useState<ImageDto | null>(null);
 	const [deleted, setDeleted] = useState<Set<string>>(new Set());
+	// Images changed since they were listed (made private or public), by id.
+	const [changed, setChanged] = useState<Map<string, ImageDto>>(new Map());
 	const [selecting, setSelecting] = useState(false);
 	const [picked, setPicked] = useState<Set<string>>(new Set());
 	const anchor = useRef<string | null>(null);
@@ -33,7 +35,12 @@ export function Gallery({ admin, newImages, onDeleted }: { admin: boolean; newIm
 
 	// Newly uploaded images go first, without duplicating ones the list already has.
 	const known = new Set(images.map((i) => i.id));
-	const all = [...newImages.filter((i) => !known.has(i.id)), ...images].filter((i) => !deleted.has(i.id));
+	const all = [...newImages.filter((i) => !known.has(i.id)), ...images].filter((i) => !deleted.has(i.id)).map((i) => changed.get(i.id) ?? i);
+
+	const onChanged = (img: ImageDto) => {
+		setChanged((prev) => new Map(prev).set(img.id, img));
+		setSelected(img);
+	};
 
 	const remove = async (img: ImageDto) => {
 		if (!confirm(`Delete ${img.filename ?? "this image"}? Links to it will stop working.`)) return;
@@ -151,6 +158,11 @@ export function Gallery({ admin, newImages, onDeleted }: { admin: boolean; newIm
 						title={img.filename ?? img.id}
 					>
 						{selecting && <span className="check" aria-hidden="true" />}
+						{img.private && (
+							<span className="lock" title="Private" aria-label="Private">
+								<LockIcon />
+							</span>
+						)}
 						<img
 							src={img.thumbUrl}
 							alt={img.filename ?? ""}
@@ -181,7 +193,7 @@ export function Gallery({ admin, newImages, onDeleted }: { admin: boolean; newIm
 					onDone={exitSelect}
 				/>
 			)}
-			{selected && <Detail img={selected} onClose={() => setSelected(null)} onDelete={() => void remove(selected)} />}
+			{selected && <Detail img={selected} onClose={() => setSelected(null)} onDelete={() => void remove(selected)} onChanged={onChanged} />}
 		</section>
 	);
 }
@@ -189,19 +201,20 @@ export function Gallery({ admin, newImages, onDeleted }: { admin: boolean; newIm
 const FORMATS = ["URL", "Short link", "Markdown", "HTML", "BBCode"] as const;
 type Format = (typeof FORMATS)[number];
 
-function linkAs(img: ImageDto, format: Format): string {
+/** The image's link in a format. Pass url to format another link to it, such as a private link. */
+function linkAs(img: ImageDto, format: Format, url = img.url): string {
 	const name = img.filename ?? "image";
 	switch (format) {
 		case "URL":
-			return img.url;
+			return url;
 		case "Short link":
-			return img.shareUrl;
+			return img.shareUrl ?? url;
 		case "Markdown":
-			return `![${name}](${img.url})`;
+			return `![${name}](${url})`;
 		case "HTML":
-			return `<img src="${img.url}" alt="${name.replace(/"/g, "&quot;")}">`;
+			return `<img src="${url}" alt="${name.replace(/"/g, "&quot;")}">`;
 		case "BBCode":
-			return `[img]${img.url}[/img]`;
+			return `[img]${url}[/img]`;
 	}
 }
 
@@ -229,9 +242,13 @@ function SelectionBar({
 	const n = chosen.length;
 
 	const copy = async () => {
-		await navigator.clipboard.writeText(chosen.map((img) => linkAs(img, format)).join("\n"));
-		setNote(`Copied ${n} link${n === 1 ? "" : "s"}`);
-		setTimeout(() => setNote(null), 1500);
+		// Private images have no lasting link to copy: each needs its own expiring link.
+		const shareable = chosen.filter((img) => !img.private);
+		const skipped = n - shareable.length;
+		if (shareable.length) await navigator.clipboard.writeText(shareable.map((img) => linkAs(img, format)).join("\n"));
+		const copied = shareable.length ? `Copied ${shareable.length} link${shareable.length === 1 ? "" : "s"}` : "Nothing copied";
+		setNote(skipped ? `${copied}. Skipped ${skipped} private image${skipped === 1 ? "" : "s"}: open one to make a link.` : copied);
+		setTimeout(() => setNote(null), skipped ? 4000 : 1500);
 	};
 
 	return (
@@ -287,15 +304,34 @@ function SelectionBar({
 	);
 }
 
-function Detail({ img, onClose, onDelete }: { img: ImageDto; onClose: () => void; onDelete: () => void }) {
+function Detail({ img, onClose, onDelete, onChanged }: { img: ImageDto; onClose: () => void; onDelete: () => void; onChanged: (img: ImageDto) => void }) {
 	const name = img.filename ?? "image";
 	const formats = FORMATS.map((f) => [f, linkAs(img, f)] as const);
+	const [busy, setBusy] = useState(false);
+	const [error, setError] = useState<string | null>(null);
 
 	useEffect(() => {
 		const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
 		window.addEventListener("keydown", onKey);
 		return () => window.removeEventListener("keydown", onKey);
 	}, [onClose]);
+
+	const setPrivate = async (value: boolean) => {
+		const warning = value
+			? `Make ${name} private? Its current links stop working. You can then make links that expire.`
+			: `Make ${name} public? Anyone with its address can see it, and its private links are removed.`;
+		if (!confirm(warning)) return;
+		setBusy(true);
+		setError(null);
+		try {
+			const fresh = await api.setPrivate(img.id, value);
+			onChanged({ ...fresh, ownerEmail: img.ownerEmail });
+		} catch (err) {
+			setError(err instanceof ApiError ? err.message : "Couldn't change this image. Try again.");
+		} finally {
+			setBusy(false);
+		}
+	};
 
 	return (
 		<div className="overlay" onClick={onClose}>
@@ -305,19 +341,26 @@ function Detail({ img, onClose, onDelete }: { img: ImageDto; onClose: () => void
 				</div>
 				<div className="meta">
 					<div className="title">
-						<strong>{name}</strong>
+						<strong>
+							{name}
+							{img.private && <span className="badge">Private</span>}
+						</strong>
 						<span className="muted">
 							{new Date(img.createdAt).toLocaleString()}
 							{img.ownerEmail ? ` · ${img.ownerEmail}` : ""}
 						</span>
 					</div>
-					{formats.map(([label, value]) => (
-						<CopyRow key={label} label={label} value={value} />
-					))}
+					{img.private ? <PrivateLinks img={img} /> : formats.map(([label, value]) => <CopyRow key={label} label={label} value={value} />)}
+					{error && <p className="error">{error}</p>}
 					<div className="actions">
-						<a className="ghost button" href={img.url} target="_blank" rel="noreferrer">
-							Open
-						</a>
+						{!img.private && (
+							<a className="ghost button" href={img.url} target="_blank" rel="noreferrer">
+								Open
+							</a>
+						)}
+						<button className="ghost" disabled={busy} onClick={() => void setPrivate(!img.private)}>
+							{img.private ? "Make public" : "Make private"}
+						</button>
 						<button className="danger" onClick={onDelete}>
 							Delete
 						</button>
@@ -328,6 +371,114 @@ function Detail({ img, onClose, onDelete }: { img: ImageDto; onClose: () => void
 				</div>
 			</div>
 		</div>
+	);
+}
+
+const HOUR = 60 * 60;
+const DAY = 24 * HOUR;
+const LIFETIMES: [string, number][] = [
+	["1 hour", HOUR],
+	["1 day", DAY],
+	["7 days", 7 * DAY],
+	["30 days", 30 * DAY],
+	["1 year", 365 * DAY],
+];
+
+function expiryLabel(at: number): string {
+	const d = new Date(at);
+	const soon = at - Date.now() < DAY * 1000;
+	return soon ? `Until ${d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : `Until ${d.toLocaleDateString([], { month: "short", day: "numeric" })}`;
+}
+
+/** A private image's expiring links: make one, copy one, revoke one. */
+function PrivateLinks({ img }: { img: ImageDto }) {
+	const [links, setLinks] = useState<PrivateLink[] | null>(null);
+	const [lifetime, setLifetime] = useState(() => Number(localStorage.getItem("nimbus.linkLifetime")) || 7 * DAY);
+	const [format, setFormat] = useState<Format>("URL");
+	const [busy, setBusy] = useState(false);
+	const [error, setError] = useState<string | null>(null);
+
+	useEffect(() => {
+		let live = true;
+		api
+			.listLinks(img.id)
+			.then((res) => live && setLinks(res.links))
+			.catch(() => live && setError("Couldn't load this image's links."));
+		return () => {
+			live = false;
+		};
+	}, [img.id]);
+
+	const create = async () => {
+		setBusy(true);
+		setError(null);
+		try {
+			const link = await api.createLink(img.id, lifetime);
+			setLinks((prev) => [link, ...(prev ?? [])]);
+		} catch (err) {
+			setError(err instanceof ApiError ? err.message : "Couldn't make a link. Try again.");
+		} finally {
+			setBusy(false);
+		}
+	};
+
+	const revoke = async (link: PrivateLink) => {
+		setError(null);
+		try {
+			await api.revokeLink(img.id, link.token);
+			setLinks((prev) => (prev ?? []).filter((l) => l.token !== link.token));
+		} catch {
+			setError("Couldn't revoke that link. Try again.");
+		}
+	};
+
+	return (
+		<div className="private-links">
+			<p className="muted small-print">Only people with a link below can see this image. Each link stops working when it expires or when you revoke it.</p>
+			<div className="link-maker">
+				<select value={lifetime} aria-label="Link lasts" onChange={(e) => {
+					const v = Number(e.target.value);
+					setLifetime(v);
+					localStorage.setItem("nimbus.linkLifetime", String(v));
+				}}>
+					{LIFETIMES.map(([label, seconds]) => (
+						<option key={seconds} value={seconds}>
+							Lasts {label}
+						</option>
+					))}
+				</select>
+				<button className="ghost" disabled={busy} onClick={() => void create()}>
+					{busy ? "Making…" : "Make link"}
+				</button>
+				{!!links?.length && (
+					<select value={format} aria-label="Link format" onChange={(e) => setFormat(e.target.value as Format)}>
+						{FORMATS.filter((f) => f !== "Short link").map((f) => (
+							<option key={f}>{f}</option>
+						))}
+					</select>
+				)}
+			</div>
+			{links === null && !error && <p className="muted small-print">Loading links…</p>}
+			{links?.length === 0 && <p className="muted small-print">No links yet.</p>}
+			{links?.map((link) => (
+				<div key={link.token} className="link-row" title={`Expires ${new Date(link.expiresAt).toLocaleString()}`}>
+					<CopyRow label={expiryLabel(link.expiresAt)} value={linkAs(img, format, link.url)} />
+					<button className="ghost" aria-label="Revoke link" onClick={() => void revoke(link)}>
+						Revoke
+					</button>
+				</div>
+			))}
+			{error && <p className="error">{error}</p>}
+		</div>
+	);
+}
+
+function LockIcon() {
+	return (
+		<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+			<rect x="4" y="11" width="16" height="10" rx="2" />
+			<path d="M8 11V7a4 4 0 0 1 8 0v4" />
+		</svg>
 	);
 }
 
