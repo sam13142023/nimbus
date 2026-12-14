@@ -114,6 +114,24 @@ button.small, .selbar select { padding: 0.32rem 0.7rem; font-size: 0.85rem; }
 .copyrow input { min-width: 0; padding: 0.42rem 0.55rem; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); font-size: 0.85rem; }
 .actions { display: flex; gap: 0.5rem; margin-top: 0.5rem; flex-wrap: wrap; }
 
+/* Private images */
+.tile .lock {
+  position: absolute; right: 8px; bottom: 8px; z-index: 1; display: grid; place-items: center;
+  width: 22px; height: 22px; border-radius: 50%; color: #fff; background: rgb(0 0 0 / 0.55);
+}
+.badge {
+  margin-left: 0.5rem; padding: 0.08rem 0.45rem; border-radius: 999px; font-size: 0.72rem; font-weight: 600;
+  vertical-align: 0.12em; border: 1px solid var(--border); color: var(--muted);
+}
+.private-links { display: grid; gap: 0.55rem; }
+.private-links p { margin: 0; }
+.small-print { font-size: 0.85rem; }
+.link-maker { display: flex; gap: 0.5rem; flex-wrap: wrap; align-items: center; }
+.link-maker select { padding: 0.42rem 0.55rem; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); color: var(--text); font: inherit; font-size: 0.85rem; }
+.link-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0.5rem; align-items: center; }
+.link-row .copyrow { grid-template-columns: 7rem minmax(0, 1fr) auto; }
+.meta .error { margin: 0; color: var(--danger); font-size: 0.88rem; }
+
 @media (max-width: 720px) {
   .dialog { grid-template-columns: 1fr; overflow: auto; }
   .preview img { max-height: 50vh; }

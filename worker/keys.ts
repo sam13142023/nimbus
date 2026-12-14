@@ -145,21 +145,23 @@ v1.post("/upload", async (c) => {
 	if (!looksLikeImage(bytes)) return c.json({ error: "That file isn't a supported image (JPEG, PNG, GIF, WebP, SVG, HEIC or AVIF)." }, 415);
 	filename = filename?.slice(0, 255) ?? null;
 
-	// Reserve the quota slot first, under an ID we choose, so a crash mid-upload leaves a pending
-	// row that the cron job settles, never an image that nobody owns.
-	const id = crypto.randomUUID();
-	if (!(await reserveSlot(c.env, user, id, filename))) return c.json({ error: quotaMessage(user) }, 403);
+	// Reserve the quota slot first, under a placeholder ID, so a crash mid-upload leaves a pending
+	// row that the cron job settles. The image itself gets an ID from Cloudflare Images: images
+	// stored under a custom ID can never be made private.
+	const placeholder = `upload-${crypto.randomUUID()}`;
+	if (!(await reserveSlot(c.env, user, placeholder, filename))) return c.json({ error: quotaMessage(user) }, 403);
+	let id: string;
 	try {
-		await c.env.IMAGES.hosted.upload(bytes, { id, filename: filename ?? undefined, creator: user.id, metadata: { app: "nimbus", userId: user.id } });
+		({ id } = await c.env.IMAGES.hosted.upload(bytes, { filename: filename ?? undefined, creator: user.id, metadata: { app: "nimbus", userId: user.id } }));
 	} catch (err) {
 		console.error("api upload failed", err);
-		await c.env.DB.prepare(`DELETE FROM images WHERE id = ?`).bind(id).run();
+		await c.env.DB.prepare(`DELETE FROM images WHERE id = ?`).bind(placeholder).run();
 		return c.json({ error: "Cloudflare Images couldn't store this file. It may be damaged or in a format Images does not support." }, 400);
 	}
 
 	const now = Date.now();
 	const [, , fresh] = await c.env.DB.batch([
-		c.env.DB.prepare(`UPDATE images SET status = 'ready', uploaded_at = ? WHERE id = ?`).bind(now, id),
+		c.env.DB.prepare(`UPDATE images SET id = ?, status = 'ready', uploaded_at = ? WHERE id = ?`).bind(id, now, placeholder),
 		c.env.DB.prepare(`UPDATE api_keys SET last_used_at = ? WHERE id = ?`).bind(now, owner.key_id),
 		c.env.DB.prepare(`SELECT * FROM images WHERE id = ?`).bind(id),
 	]);

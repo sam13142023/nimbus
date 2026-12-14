@@ -9,6 +9,7 @@
 
 - **Upload in seconds**: drag and drop, paste from the clipboard, or pick several files at once.
 - **Share anywhere**: copy a direct link, a short link, or ready-made Markdown, HTML and BBCode.
+- **Keep some private**: make an image private and share it through links that expire on their own, or revoke them early.
 - **Upload from your tools**: personal API keys work with ShareX, PicGo, Typora and anything that can send an HTTP request.
 - **Fast everywhere**: images are stored in Cloudflare Images and delivered in the best format for each device.
 - **Your accounts, your rules**: people sign in through your identity provider, and its groups decide how many images each person may keep.
@@ -21,7 +22,7 @@ Browser ──▶ Nimbus Worker  (your domain)
   │            /auth/*   sign in with your OpenID Connect provider
   │            /api/*    upload links, gallery, delete, API keys
   │            /api/v1/upload  uploads from other apps, with an API key
-  │            /i/:slug  short link → image
+  │            /i/:slug  short link → image (or an expiring link to a private image)
   │
   └──▶ Cloudflare Images   file uploads go straight here, never through the Worker
 ```
@@ -173,6 +174,22 @@ Group membership is read at every sign-in, and sessions last 24 hours. Removing 
 | `/launch` | Signs in automatically. Use it as the Launch URL of a dashboard tile in your provider | The sign-in round trip |
 | `/signed-out` | Where **Sign out** leads. Never signs you back in by itself | None |
 | `/i/<slug>` | Short link that redirects to the full-size image | One |
+| `/i/<token>` | Expiring link to a private image (see [Private images](#private-images)) | One |
+
+## Private images
+
+Open an image and choose **Make private**. From then on:
+
+- Its direct link, short link and every link copied before stop working. Cloudflare Images only serves it through URLs that Nimbus signs.
+- You make links for it in the same dialog, each lasting 1 hour, 1 day, 7 days, 30 days or a year. Copy one as a plain link, Markdown, HTML or BBCode.
+- A link stops working when it expires or when you **Revoke** it. A revoked link can keep working for up to a minute where a browser cached it.
+- You still see it in your gallery, marked with a lock.
+
+Each link redirects to an image URL signed by Cloudflare Images for at most an hour, so someone who kept that address loses access within an hour of the link ending. **Make public** turns the image back into a normal one and deletes its private links. Admins can do all of this for anyone's images. An image can have up to 50 live links.
+
+Nothing extra to set up: the Images binding signs URLs with your account's default signing key, which Cloudflare creates for you (*Images → Hosted images → Keys*). Signed URLs are served from `imagedelivery.net`, even when `IMAGE_DELIVERY_BASE` uses your own domain.
+
+Images uploaded from other apps before private images existed were stored under an ID Nimbus chose, and Cloudflare Images can't make those private. Upload such an image again to make it private.
 
 ## Upload from other apps
 
@@ -234,6 +251,7 @@ Locally, Wrangler simulates Cloudflare Images offline, so nothing is uploaded or
 
 - **Sign-in** uses the authorization code flow with PKCE, `state` and `nonce`. ID tokens are verified against your provider's published keys, including the issuer and audience.
 - **API keys** are 256-bit random tokens starting with `nmb_`. Only a SHA-256 hash is stored in D1, next to the first few characters so people can tell keys apart.
+- **Private links** are 128-bit random tokens with an expiry, stored in D1. A private image requires signed URLs in Cloudflare Images, so its plain delivery URL doesn't work.
 - **Sessions** use a random token in an `HttpOnly`, `Secure`, `SameSite=Lax` cookie. Only a SHA-256 hash of the token is stored in D1.
 - **Cross-site requests** that change data are rejected.
 - **Quota checks** happen in a single database statement, so parallel uploads can't go past a limit.
@@ -242,8 +260,9 @@ Locally, Wrangler simulates Cloudflare Images offline, so nothing is uploaded or
 
 ## Roadmap
 
-- Albums
-- Private images shared through signed, expiring links
+- [x] API keys for PicGo, ShareX and Typora
+- [x] Private images shared through signed, expiring links
+- [ ] Albums
 
 ## License
 
